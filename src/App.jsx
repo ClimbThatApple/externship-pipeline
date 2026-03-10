@@ -26,6 +26,10 @@ import {
   Phone,
   Coffee,
   AlertCircle,
+  Copy,
+  Check,
+  Pencil,
+  Save,
 } from "lucide-react";
 import {
   contacts,
@@ -38,6 +42,8 @@ import {
   useCRM,
   outreachStatuses,
   statusColors,
+  draftTypes,
+  draftTypeColors,
 } from "./useCRM";
 
 const tabs = ["VC Contacts", "Startups", "Priority Matrix", "About Externship"];
@@ -130,12 +136,122 @@ function daysUntil(dateStr) {
   return Math.ceil((d - now) / (1000 * 60 * 60 * 24));
 }
 
-function ContactCard({ contact, crm, onUpdateCRM, onAddActivity, onDeleteActivity }) {
+function CopyButton({ text }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+  return (
+    <button
+      onClick={handleCopy}
+      className="text-slate-500 hover:text-blue-400 bg-transparent border-0 cursor-pointer p-1 transition-colors"
+      title="Copy to clipboard"
+    >
+      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  );
+}
+
+function DraftCard({ draft, contactOrder, onUpdate, onDelete }) {
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(draft.title);
+  const [editContent, setEditContent] = useState(draft.content);
+  const [expanded, setExpanded] = useState(false);
+
+  const typeLabel = draftTypes.find((t) => t.value === draft.type)?.label || "Other";
+  const typeColor = draftTypeColors[draft.type] || draftTypeColors.other;
+
+  const handleSave = () => {
+    onUpdate(contactOrder, draft.id, { title: editTitle, content: editContent });
+    setEditing(false);
+  };
+
+  return (
+    <div className="bg-slate-800/60 rounded-lg overflow-hidden">
+      <div
+        className="flex items-center gap-2 px-3 py-2 cursor-pointer"
+        onClick={() => !editing && setExpanded(!expanded)}
+      >
+        <span className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${typeColor}`}>
+          {typeLabel}
+        </span>
+        <span className="text-sm text-slate-200 flex-1 truncate">{draft.title}</span>
+        <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+          <CopyButton text={draft.content} />
+          <button
+            onClick={() => { setEditing(!editing); setExpanded(true); setEditTitle(draft.title); setEditContent(draft.content); }}
+            className="text-slate-500 hover:text-amber-400 bg-transparent border-0 cursor-pointer p-1 transition-colors"
+            title="Edit draft"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => onDelete(contactOrder, draft.id)}
+            className="text-slate-600 hover:text-red-400 bg-transparent border-0 cursor-pointer p-1 transition-colors"
+            title="Delete draft"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
+        {!editing && (
+          expanded ? <ChevronUp className="w-3.5 h-3.5 text-slate-500 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+        )}
+      </div>
+      {expanded && !editing && (
+        <div className="px-3 pb-3 border-t border-slate-700/30 pt-2">
+          <pre className="text-sm text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">{draft.content}</pre>
+          <p className="text-xs text-slate-600 mt-2">{formatDate(draft.createdAt)}</p>
+        </div>
+      )}
+      {editing && (
+        <div className="px-3 pb-3 border-t border-slate-700/30 pt-2 space-y-2">
+          <input
+            type="text"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-1.5 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+            placeholder="Draft title"
+          />
+          <textarea
+            value={editContent}
+            onChange={(e) => setEditContent(e.target.value)}
+            rows={10}
+            className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/50 resize-y font-sans"
+          />
+          <div className="flex gap-2 justify-end">
+            <button
+              onClick={() => setEditing(false)}
+              className="px-3 py-1.5 text-xs text-slate-400 bg-slate-700 rounded-lg border-0 cursor-pointer hover:bg-slate-600 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              className="px-3 py-1.5 text-xs text-white bg-blue-500 rounded-lg border-0 cursor-pointer hover:bg-blue-600 transition-colors flex items-center gap-1"
+            >
+              <Save className="w-3 h-3" />
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContactCard({ contact, crm, onUpdateCRM, onAddActivity, onDeleteActivity, onAddDraft, onUpdateDraft, onDeleteDraft }) {
   const [expanded, setExpanded] = useState(false);
   const [showCRM, setShowCRM] = useState(false);
   const [showAddActivity, setShowAddActivity] = useState(false);
   const [newActivityType, setNewActivityType] = useState("email");
   const [newActivityText, setNewActivityText] = useState("");
+  const [showAddDraft, setShowAddDraft] = useState(false);
+  const [newDraftType, setNewDraftType] = useState("outreach-email");
+  const [newDraftTitle, setNewDraftTitle] = useState("");
+  const [newDraftContent, setNewDraftContent] = useState("");
   const linkedinUrl = `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(contact.name + " " + contact.firm)}`;
 
   const followUpDays = daysUntil(crm.nextFollowUp);
@@ -147,6 +263,14 @@ function ContactCard({ contact, crm, onUpdateCRM, onAddActivity, onDeleteActivit
     onAddActivity(contact.order, newActivityType, newActivityText.trim());
     setNewActivityText("");
     setShowAddActivity(false);
+  };
+
+  const handleAddDraft = () => {
+    if (!newDraftTitle.trim() || !newDraftContent.trim()) return;
+    onAddDraft(contact.order, newDraftType, newDraftTitle.trim(), newDraftContent.trim());
+    setNewDraftTitle("");
+    setNewDraftContent("");
+    setShowAddDraft(false);
   };
 
   return (
@@ -231,6 +355,12 @@ function ContactCard({ contact, crm, onUpdateCRM, onAddActivity, onDeleteActivit
                 <span className="text-slate-500 flex items-center gap-1">
                   <MessageSquare className="w-3 h-3" />
                   {crm.activities.length} {crm.activities.length === 1 ? "activity" : "activities"}
+                </span>
+              )}
+              {crm.drafts && crm.drafts.length > 0 && (
+                <span className="text-slate-500 flex items-center gap-1">
+                  <FileText className="w-3 h-3" />
+                  {crm.drafts.length} {crm.drafts.length === 1 ? "draft" : "drafts"}
                 </span>
               )}
             </div>
@@ -322,6 +452,84 @@ function ContactCard({ contact, crm, onUpdateCRM, onAddActivity, onDeleteActivit
               rows={3}
               className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 resize-y"
             />
+          </div>
+
+          {/* Drafts & Templates */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs text-slate-400 font-medium">
+                Drafts & Templates
+                {crm.drafts && crm.drafts.length > 0 && (
+                  <span className="ml-1.5 text-slate-600">({crm.drafts.length})</span>
+                )}
+              </label>
+              <button
+                onClick={() => setShowAddDraft(!showAddDraft)}
+                className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1 bg-transparent border-0 cursor-pointer"
+              >
+                {showAddDraft ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                {showAddDraft ? "Cancel" : "Add Draft"}
+              </button>
+            </div>
+
+            {showAddDraft && (
+              <div className="bg-slate-800/80 rounded-lg p-3 mb-3 space-y-2">
+                <div className="flex gap-1.5 flex-wrap">
+                  {draftTypes.map((t) => (
+                    <button
+                      key={t.value}
+                      onClick={() => setNewDraftType(t.value)}
+                      className={`text-xs px-2 py-1 rounded-full border-0 cursor-pointer transition-colors ${
+                        newDraftType === t.value
+                          ? `${draftTypeColors[t.value]} ring-1 ring-white/10`
+                          : "bg-slate-700 text-slate-400 hover:text-slate-300"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={newDraftTitle}
+                  onChange={(e) => setNewDraftTitle(e.target.value)}
+                  placeholder="Draft title (e.g., Initial Outreach Email)"
+                  className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-1.5 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                />
+                <textarea
+                  value={newDraftContent}
+                  onChange={(e) => setNewDraftContent(e.target.value)}
+                  placeholder="Paste or write your draft content here..."
+                  rows={6}
+                  className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 resize-y"
+                />
+                <button
+                  onClick={handleAddDraft}
+                  disabled={!newDraftTitle.trim() || !newDraftContent.trim()}
+                  className="w-full py-1.5 bg-blue-500 text-white text-sm rounded-lg border-0 cursor-pointer hover:bg-blue-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  Save Draft
+                </button>
+              </div>
+            )}
+
+            {(!crm.drafts || crm.drafts.length === 0) && !showAddDraft && (
+              <p className="text-xs text-slate-600 italic">No drafts yet. Use Claude Code chat to generate outreach emails, then paste them here.</p>
+            )}
+
+            {crm.drafts && crm.drafts.length > 0 && (
+              <div className="space-y-1.5">
+                {crm.drafts.map((d) => (
+                  <DraftCard
+                    key={d.id}
+                    draft={d}
+                    contactOrder={contact.order}
+                    onUpdate={onUpdateDraft}
+                    onDelete={onDeleteDraft}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Activity Log */}
@@ -437,7 +645,7 @@ function DetailRow({ icon, label, value }) {
   );
 }
 
-function ContactsTab({ getCRM, updateCRM, addActivity, deleteActivity }) {
+function ContactsTab({ getCRM, updateCRM, addActivity, deleteActivity, addDraft, updateDraft, deleteDraft }) {
   const [search, setSearch] = useState("");
   const [tierFilter, setTierFilter] = useState(0);
   const [statusFilter, setStatusFilter] = useState("All");
@@ -582,6 +790,9 @@ function ContactsTab({ getCRM, updateCRM, addActivity, deleteActivity }) {
             onUpdateCRM={updateCRM}
             onAddActivity={addActivity}
             onDeleteActivity={deleteActivity}
+            onAddDraft={addDraft}
+            onUpdateDraft={updateDraft}
+            onDeleteDraft={deleteDraft}
           />
         ))}
         {sorted.length === 0 && (
@@ -941,7 +1152,7 @@ function DataManager({ exportData, importData, clearAll }) {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState(0);
-  const { getCRM, updateCRM, addActivity, deleteActivity, exportData, importData, clearAll } = useCRM();
+  const { getCRM, updateCRM, addActivity, deleteActivity, addDraft, updateDraft, deleteDraft, exportData, importData, clearAll } = useCRM();
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -979,6 +1190,9 @@ export default function App() {
             updateCRM={updateCRM}
             addActivity={addActivity}
             deleteActivity={deleteActivity}
+            addDraft={addDraft}
+            updateDraft={updateDraft}
+            deleteDraft={deleteDraft}
           />
         )}
         {activeTab === 1 && <StartupsTab />}

@@ -1,6 +1,8 @@
 import { useState, useCallback } from "react";
+import { seedDrafts } from "./seedDrafts";
 
 const STORAGE_KEY = "vc-outreach-crm";
+const SEEDED_KEY = "vc-outreach-crm-seeded";
 
 const defaultCrmEntry = () => ({
   status: "Not Started",
@@ -8,12 +10,38 @@ const defaultCrmEntry = () => ({
   nextFollowUp: "",
   userNotes: "",
   activities: [],
+  drafts: [],
 });
 
 function loadFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
+    const data = raw ? JSON.parse(raw) : {};
+
+    // Migrate: ensure all entries have drafts array
+    for (const key of Object.keys(data)) {
+      if (!data[key].drafts) {
+        data[key].drafts = [];
+      }
+    }
+
+    // Seed drafts on first load
+    const seeded = localStorage.getItem(SEEDED_KEY);
+    if (!seeded) {
+      for (const [contactOrder, drafts] of Object.entries(seedDrafts)) {
+        const entry = data[contactOrder] || defaultCrmEntry();
+        const existingIds = new Set(entry.drafts.map((d) => d.id));
+        const newDrafts = drafts.filter((d) => !existingIds.has(d.id));
+        data[contactOrder] = {
+          ...entry,
+          drafts: [...newDrafts, ...entry.drafts],
+        };
+      }
+      localStorage.setItem(SEEDED_KEY, "1");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    return data;
   } catch {
     return {};
   }
@@ -55,6 +83,26 @@ export const statusColors = {
   Connected: "bg-green-500/20 text-green-300",
   "On Hold": "bg-yellow-500/20 text-yellow-300",
   Passed: "bg-gray-500/20 text-gray-400",
+};
+
+export const draftTypes = [
+  { value: "outreach-email", label: "Outreach Email" },
+  { value: "follow-up-email", label: "Follow-Up Email" },
+  { value: "resume-bullets", label: "Resume Bullets" },
+  { value: "talking-points", label: "Talking Points" },
+  { value: "linkedin-message", label: "LinkedIn Message" },
+  { value: "thank-you", label: "Thank You Note" },
+  { value: "other", label: "Other" },
+];
+
+export const draftTypeColors = {
+  "outreach-email": "bg-blue-500/20 text-blue-300",
+  "follow-up-email": "bg-indigo-500/20 text-indigo-300",
+  "resume-bullets": "bg-purple-500/20 text-purple-300",
+  "talking-points": "bg-amber-500/20 text-amber-300",
+  "linkedin-message": "bg-sky-500/20 text-sky-300",
+  "thank-you": "bg-emerald-500/20 text-emerald-300",
+  other: "bg-gray-500/20 text-gray-300",
 };
 
 export function useCRM() {
@@ -121,6 +169,69 @@ export function useCRM() {
     []
   );
 
+  const addDraft = useCallback(
+    (contactOrder, type, title, content) => {
+      setCrmData((prev) => {
+        const entry = prev[contactOrder] || defaultCrmEntry();
+        const draft = {
+          id: "draft-" + Date.now(),
+          type,
+          title,
+          content,
+          createdAt: new Date().toISOString(),
+        };
+        const next = {
+          ...prev,
+          [contactOrder]: {
+            ...entry,
+            drafts: [draft, ...entry.drafts],
+          },
+        };
+        saveToStorage(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const updateDraft = useCallback(
+    (contactOrder, draftId, updates) => {
+      setCrmData((prev) => {
+        const entry = prev[contactOrder] || defaultCrmEntry();
+        const next = {
+          ...prev,
+          [contactOrder]: {
+            ...entry,
+            drafts: entry.drafts.map((d) =>
+              d.id === draftId ? { ...d, ...updates } : d
+            ),
+          },
+        };
+        saveToStorage(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const deleteDraft = useCallback(
+    (contactOrder, draftId) => {
+      setCrmData((prev) => {
+        const entry = prev[contactOrder] || defaultCrmEntry();
+        const next = {
+          ...prev,
+          [contactOrder]: {
+            ...entry,
+            drafts: entry.drafts.filter((d) => d.id !== draftId),
+          },
+        };
+        saveToStorage(next);
+        return next;
+      });
+    },
+    []
+  );
+
   const exportData = useCallback(() => {
     return JSON.stringify(crmData, null, 2);
   }, [crmData]);
@@ -139,7 +250,20 @@ export function useCRM() {
   const clearAll = useCallback(() => {
     setCrmData({});
     saveToStorage({});
+    localStorage.removeItem(SEEDED_KEY);
   }, []);
 
-  return { getCRM, updateCRM, addActivity, deleteActivity, exportData, importData, clearAll, crmData };
+  return {
+    getCRM,
+    updateCRM,
+    addActivity,
+    deleteActivity,
+    addDraft,
+    updateDraft,
+    deleteDraft,
+    exportData,
+    importData,
+    clearAll,
+    crmData,
+  };
 }
